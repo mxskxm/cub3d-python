@@ -65,7 +65,7 @@ class Renderer:
             self._columns[key] = [surface.subsurface((col, 0, 1, tex_h)) for col in range(tex_w)]
 
     def render(self, surface: pygame.Surface, scene: Scene) -> None:
-        """Рисует потолок, пол и все вертикальные полосы стен с текстурами."""
+        """Рисует потолок, пол и все вертикальные полосы стен сцены на surface."""
         width = self.width
         height = self.height
         half_h = height // 2
@@ -90,20 +90,46 @@ class Renderer:
             hit = cast_ray(game_map, pos_x, pos_y, ray_x, ray_y)
 
             facing = hit.facing
-            tex_w, _ = sizes_by_face[facing]
+            tex_w, tex_h = sizes_by_face[facing]
             tex_x = texture_column(hit.wall_x, hit.side, ray_x, ray_y, tex_w)
             col_surf = columns_by_face[facing][tex_x]
 
             line_height, draw_start, _ = wall_slice_bounds(hit.distance, height)
             strip_w = min(col_w, width - x)
-            scaled = scale(col_surf, (strip_w, min(line_height, height)))
-            blit(scaled, (x, draw_start))
+
+            if line_height <= height:
+                scaled = scale(col_surf, (strip_w, line_height))
+                blit(scaled, (x, draw_start))
+            else:
+                # Стена ближе 1 клетки: масштабируем только видимую часть столбца текстуры
+                raw_top = half_h - line_height // 2
+                tex_y0 = int((-raw_top) * tex_h / line_height)
+                tex_y1 = int((height - raw_top) * tex_h / line_height)
+                if tex_y0 < 0:
+                    tex_y0 = 0
+                elif tex_y0 >= tex_h:
+                    tex_y0 = tex_h - 1
+                if tex_y1 <= tex_y0:
+                    tex_y1 = min(tex_h, tex_y0 + 1)
+                elif tex_y1 > tex_h:
+                    tex_y1 = tex_h
+
+                visible_slice = col_surf.subsurface((0, tex_y0, 1, tex_y1 - tex_y0))
+                scaled = scale(visible_slice, (strip_w, height))
+                blit(scaled, (x, 0))
 
     def render_to_surface(self, scene: Scene) -> pygame.Surface:
         """Создаёт новую поверхность и рендерит на неё кадр без открытия окна."""
         surface = pygame.Surface((self.width, self.height))
         self.render(surface, scene)
         return surface
+
+    @staticmethod
+    def save_surface(surface: pygame.Surface, output_path: str | Path) -> None:
+        """Сохраняет отрендеренную поверхность в PNG-файл."""
+        out = Path(output_path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        pygame.image.save(surface, str(out))
 
 
 class App:
