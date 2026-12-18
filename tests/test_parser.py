@@ -1,7 +1,9 @@
-"""Модульные тесты парсера .cub и разбора цветов."""
+"""Модульные тесты парсера .cub, разбора цветов и CLI-обработки ошибок."""
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -132,3 +134,29 @@ def test_parse_color_valid(raw: str, expected: tuple[int, int, int]) -> None:
 def test_parse_color_invalid(raw: str) -> None:
     with pytest.raises(SceneFormatError):
         parse_color(raw, line_no=3)
+
+
+def test_cli_wrong_arguments_returns_code_2() -> None:
+    result = subprocess.run(
+        [sys.executable, str(PROJECT_ROOT / "main.py")],
+        capture_output=True,
+        text=True,
+        cwd=PROJECT_ROOT,
+        check=False,
+    )
+    assert result.returncode == 2
+    assert "usage" in result.stderr.lower()
+
+
+def test_cli_bad_map_prints_error_and_returns_code_1() -> None:
+    result = subprocess.run(
+        [sys.executable, str(PROJECT_ROOT / "main.py"), "maps/bad/open_edge.cub"],
+        capture_output=True,
+        text=True,
+        cwd=PROJECT_ROOT,
+        check=False,
+    )
+    assert result.returncode == 1
+    lines = result.stderr.strip().splitlines()
+    assert lines[0] == "Error"
+    assert len(lines) >= 2
