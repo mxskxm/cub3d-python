@@ -1,4 +1,4 @@
-"""Алгоритм рейкастинга (DDA) для поиска ближайшей стены."""
+"""Алгоритм рейкастинга (DDA) и вычисление параметров столбца стены."""
 
 from __future__ import annotations
 
@@ -113,3 +113,32 @@ def cast_ray(
         ray_dir_x=ray_dir_x,
         ray_dir_y=ray_dir_y,
     )
+
+
+def wall_slice_bounds(distance: float, screen_height: int) -> tuple[int, int, int]:
+    """Вычисляет полную высоту полосы стены и обрезанные границы [draw_start, draw_end)."""
+    safe_dist = max(distance, MIN_DISTANCE)
+    line_height = max(1, int(screen_height / safe_dist))
+    raw_top = screen_height // 2 - line_height // 2
+    draw_start = max(0, raw_top)
+    draw_end = min(screen_height, raw_top + line_height)
+    return line_height, draw_start, draw_end
+
+
+def texture_column(
+    wall_x: float,
+    side: int,
+    ray_dir_x: float,
+    ray_dir_y: float,
+    tex_size: int = 64,
+) -> int:
+    """Вычисляет индекс столбца текстуры с учётом отражения для западной и южной стен."""
+    tex_x = int(wall_x * tex_size)
+    if tex_x < 0:
+        tex_x = 0
+    elif tex_x >= tex_size:
+        tex_x = tex_size - 1
+
+    if (side == 0 and ray_dir_x < 0.0) or (side == 1 and ray_dir_y > 0.0):
+        tex_x = tex_size - 1 - tex_x
+    return tex_x
