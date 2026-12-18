@@ -12,6 +12,16 @@ COLOR_KEYS: tuple[str, ...] = ("F", "C")
 ALL_ELEMENT_KEYS: frozenset[str] = frozenset((*TEXTURE_KEYS, *COLOR_KEYS))
 MAP_CHARS: frozenset[str] = frozenset("01NSEW ")
 PLAYER_CHARS: frozenset[str] = frozenset("NSEW")
+NEIGHBOR_OFFSETS: tuple[tuple[int, int], ...] = (
+    (-1, -1),
+    (0, -1),
+    (1, -1),
+    (-1, 0),
+    (1, 0),
+    (-1, 1),
+    (0, 1),
+    (1, 1),
+)
 
 __all__ = ["CubError", "SceneFormatError", "parse_color", "parse_scene"]
 
@@ -116,6 +126,7 @@ def parse_scene(path: str | Path) -> Scene:
         raise SceneFormatError("отсутствует карта сцены")
 
     raw_map: list[tuple[int, str]] = [(i + 1, lines[i]) for i in range(map_start_idx, len(lines))]
+    # Пустые строки в конце файла игнорируются
     while raw_map and not raw_map[-1][1].strip():
         raw_map.pop()
 
@@ -134,7 +145,7 @@ def parse_scene(path: str | Path) -> Scene:
 
 
 def _parse_map_rows(raw_map: list[tuple[int, str]]) -> tuple[Map, Player]:
-    """Проверяет символы карты и единственность стартовой позиции игрока."""
+    """Проверяет символы карты, уникальность игрока и замкнутость по 8 направлениям."""
     spawn: tuple[int, int, str] | None = None
     cleaned_rows: list[tuple[int, str]] = []
 
@@ -167,6 +178,24 @@ def _parse_map_rows(raw_map: list[tuple[int, str]]) -> tuple[Map, Player]:
     max_width = max(len(row) for _, row in cleaned_rows)
     height = len(cleaned_rows)
     padded_grid = tuple(row.ljust(max_width) for _, row in cleaned_rows)
+
+    for row_idx, (line_no, _) in enumerate(cleaned_rows):
+        row = padded_grid[row_idx]
+        for col_idx, ch in enumerate(row):
+            if ch != "0":
+                continue
+            col_no = col_idx + 1
+            if row_idx == 0 or row_idx == height - 1 or col_idx == 0 or col_idx == max_width - 1:
+                raise SceneFormatError(
+                    f"карта не замкнута: клетка в строке {line_no}, колонке {col_no} "
+                    f"лежит на краю карты"
+                )
+            for dx, dy in NEIGHBOR_OFFSETS:
+                if padded_grid[row_idx + dy][col_idx + dx] == " ":
+                    raise SceneFormatError(
+                        f"карта не замкнута: клетка в строке {line_no}, колонке {col_no} "
+                        f"граничит с пустотой"
+                    )
 
     game_map = Map(grid=padded_grid, width=max_width, height=height)
     player = Player.from_spawn(spawn[0], spawn[1], spawn[2])
