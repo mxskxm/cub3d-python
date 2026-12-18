@@ -6,17 +6,22 @@ from pathlib import Path
 
 import pygame
 
-from cub3d.raycast import camera_x, cast_ray, ray_direction, wall_slice_bounds
-from cub3d.scene import DEFAULT_MOVE_SPEED, DEFAULT_ROT_SPEED, Color, Scene
+from cub3d.errors import SceneFormatError
+from cub3d.raycast import (
+    camera_x,
+    cast_ray,
+    ray_direction,
+    texture_column,
+    wall_slice_bounds,
+)
+from cub3d.scene import DEFAULT_MOVE_SPEED, DEFAULT_ROT_SPEED, Scene
 
 DEFAULT_WIDTH: int = 960
 DEFAULT_HEIGHT: int = 600
-COLOR_SIDE_X: Color = (120, 125, 145)
-COLOR_SIDE_Y: Color = (165, 170, 190)
 
 
 class Renderer:
-    """Рендерер кадра на поверхность pygame.Surface (базовая отрисовка стен цветом)."""
+    """Рендерер кадра на поверхность pygame.Surface (работает и без открытого окна)."""
 
     def __init__(
         self,
@@ -34,11 +39,33 @@ class Renderer:
         self.width = width
         self.height = height
         self.column_width = column_width
-        self._texture_paths = texture_paths
-        self._convert_surfaces = convert_surfaces
+        self._columns: dict[str, list[pygame.Surface]] = {}
+        self._tex_sizes: dict[str, tuple[int, int]] = {}
+        self._load_textures(texture_paths, convert_surfaces)
+
+    def _load_textures(self, texture_paths: dict[str, Path], convert_surfaces: bool) -> None:
+        """Загружает текстуры PNG и заранее нарезает каждую на столбцы шириной 1 пиксель."""
+        for key in ("NO", "SO", "WE", "EA"):
+            path = texture_paths[key]
+            try:
+                surface = pygame.image.load(str(path))
+            except pygame.error as exc:
+                raise SceneFormatError(
+                    f"не удалось загрузить текстуру {key} ({path}): {exc}"
+                ) from exc
+
+            if convert_surfaces and pygame.display.get_surface() is not None:
+                surface = surface.convert()
+
+            tex_w, tex_h = surface.get_size()
+            if tex_w <= 0 or tex_h <= 0:
+                raise SceneFormatError(f"пустая текстура {key}: {path}")
+
+            self._tex_sizes[key] = (tex_w, tex_h)
+            self._columns[key] = [surface.subsurface((col, 0, 1, tex_h)) for col in range(tex_w)]
 
     def render(self, surface: pygame.Surface, scene: Scene) -> None:
-        """Рисует потолок, пол и одноцветные вертикальные полосы стен."""
+        """Рисует потолок, пол и все вертикальные полосы стен с текстурами."""
         width = self.width
         height = self.height
         half_h = height // 2
@@ -52,15 +79,25 @@ class Renderer:
         pos_x = player.x
         pos_y = player.y
 
+        columns_by_face = self._columns
+        sizes_by_face = self._tex_sizes
+        scale = pygame.transform.scale
+        blit = surface.blit
+
         for x in range(0, width, col_w):
             cam_x = camera_x(x, width)
             ray_x, ray_y = ray_direction(player, cam_x)
             hit = cast_ray(game_map, pos_x, pos_y, ray_x, ray_y)
-            _, draw_start, draw_end = wall_slice_bounds(hit.distance, height)
 
-            color = COLOR_SIDE_X if hit.side == 0 else COLOR_SIDE_Y
+            facing = hit.facing
+            tex_w, _ = sizes_by_face[facing]
+            tex_x = texture_column(hit.wall_x, hit.side, ray_x, ray_y, tex_w)
+            col_surf = columns_by_face[facing][tex_x]
+
+            line_height, draw_start, _ = wall_slice_bounds(hit.distance, height)
             strip_w = min(col_w, width - x)
-            surface.fill(color, (x, draw_start, strip_w, draw_end - draw_start))
+            scaled = scale(col_surf, (strip_w, min(line_height, height)))
+            blit(scaled, (x, draw_start))
 
     def render_to_surface(self, scene: Scene) -> pygame.Surface:
         """Создаёт новую поверхность и рендерит на неё кадр без открытия окна."""
