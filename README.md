@@ -114,7 +114,7 @@ ruff format --check .
 python tools/render_png.py maps/maze.cub out.png --frames 60
 ```
 
-**Стенд:** AMD Ryzen 5 5500, 16 ГБ RAM, NVIDIA GeForce RTX 4060, Windows, Python 3.15.2, `pygame-ce 2.5.8`.
+**Стенд:** AMD Ryzen 5 5500 (5600х), 16 ГБ RAM, NVIDIA GeForce RTX 4060, Windows, Python 3.15.2, `pygame-ce 2.5.8`.
 
 | Сцена | Разрешение | Ширина полосы | Время кадра | FPS |
 |---|---|---|---|---|
